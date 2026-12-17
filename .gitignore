@@ -1,0 +1,18 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+
+# 本地安装产物（不要把已安装副本提交进仓库）
+.dsh/
+
+# 日志与临时文件
+*.log
+*.tmp
+~$*
+
+# WorkBuddy 本地工作记忆（非仓库内容）
+.workbuddy/

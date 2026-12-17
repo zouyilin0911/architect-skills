@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>架构方案 · 电商交易平台 v1.0</title>
+<!--
+  使用说明（交付前删除本注释与所有「示例」标记内容）
+  1. 复制本文件为 <项目>-architecture.html，替换标题、版本、作者、日期。
+  2. 逐节替换内容：摘要 → 目标 → 约束 → 容量 → 领域 → 逻辑/部署/数据架构 → 时序 → 选型 → 可用性 → 安全 → 运维 → 拆分 → 风险。
+  3. Mermaid 图源直接写在 class 为 mermaid 的 pre 元素内；多行标签请写成 &amp;lt;br/&amp;gt;（HTML 转义，否则浏览器会吞掉换行标签）。
+  4. 离线打开时 Mermaid 无法渲染，页面底部会提示；图源仍以代码形式可读。需要完全离线可把 mermaid.esm.min.mjs 内联到本文件同目录。
+  5. 打印 / 导出 PDF：浏览器 Ctrl+P，已适配 A4，自动隐藏侧边目录与按钮。
+-->
+<style>
+  :root{
+    --bg:#ffffff; --bg-soft:#f6f8fa; --bg-card:#fbfcfd;
+    --ink:#1c2128; --ink-2:#414a55; --ink-3:#6b7684;
+    --line:#e3e8ee; --line-strong:#cbd5df;
+    --brand:#2f6fb3; --brand-soft:#eaf2fb;
+    --accent:#3e9c8f; --warn:#c4762e; --danger:#c4554d;
+    --radius:10px; --maxw:1080px;
+    --mono:ui-monospace,SFMono-Regular,"Cascadia Mono",Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--brand); text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  /* ---------- 布局 ---------- */
+  .layout{display:grid; grid-template-columns:260px minmax(0,1fr); gap:0; max-width:1400px; margin:0 auto}
+  .sidebar{
+    position:sticky; top:0; align-self:start; height:100vh; overflow:auto;
+    padding:28px 18px 40px 28px; border-right:1px solid var(--line);
+    font-size:13.5px; color:var(--ink-3);
+  }
+  .sidebar .brand{font-weight:700; color:var(--ink); font-size:14px; letter-spacing:.02em}
+  .sidebar .brand span{display:block; font-weight:400; color:var(--ink-3); font-size:12px; margin-top:2px}
+  .sidebar nav{margin-top:18px}
+  .sidebar nav a{
+    display:block; padding:5px 10px; border-radius:6px; color:var(--ink-2);
+    border-left:2px solid transparent; margin-bottom:1px;
+  }
+  .sidebar nav a:hover{background:var(--bg-soft); text-decoration:none}
+  .sidebar nav a.active{background:var(--brand-soft); color:var(--brand); border-left-color:var(--brand); font-weight:600}
+  .sidebar .meta{margin-top:22px; padding-top:14px; border-top:1px solid var(--line); font-size:12px; line-height:1.9}
+
+  main{padding:48px 52px 120px; max-width:var(--maxw)}
+  @media (max-width:1080px){
+    .layout{grid-template-columns:1fr}
+    .sidebar{display:none}
+    main{padding:28px 20px 80px}
+  }
+
+  /* ---------- 页头 ---------- */
+  .doc-head{border-bottom:2px solid var(--ink); padding-bottom:22px; margin-bottom:34px}
+  .doc-head .eyebrow{font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--brand); font-weight:700}
+  .doc-head h1{font-size:32px; line-height:1.3; margin:10px 0 12px; letter-spacing:-.01em}
+  .doc-head .sub{color:var(--ink-2); font-size:15px; max-width:70ch}
+  .doc-meta{display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; font-size:12.5px}
+  .doc-meta span{background:var(--bg-soft); border:1px solid var(--line); border-radius:999px; padding:3px 11px; color:var(--ink-3)}
+
+  /* ---------- 标题层级 ---------- */
+  section{scroll-margin-top:24px; margin-bottom:52px}
+  h2{font-size:22px; margin:0 0 6px; letter-spacing:-.01em; padding-bottom:9px; border-bottom:1px solid var(--line)}
+  h2 .num{color:var(--brand); font-variant-numeric:tabular-nums; margin-right:10px; font-weight:700}
+  h3{font-size:16.5px; margin:26px 0 10px; color:var(--ink)}
+  h4{font-size:14.5px; margin:20px 0 8px; color:var(--ink-2)}
+  p{margin:10px 0; color:var(--ink-2)}
+  ul,ol{margin:10px 0; padding-left:22px; color:var(--ink-2)}
+  li{margin:5px 0}
+  strong{color:var(--ink)}
+  code{font-family:var(--mono); font-size:.88em; background:var(--bg-soft); border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:#8a3d6b}
+  .lead{font-size:15px; color:var(--ink-3); margin-bottom:18px}
+
+  /* ---------- 结论卡片 ---------- */
+  .callout{
+    background:var(--bg-card); border:1px solid var(--line); border-left:3px solid var(--brand);
+    border-radius:var(--radius); padding:16px 18px; margin:16px 0;
+  }
+  .callout.warn{border-left-color:var(--warn); background:#fdf7ef}
+  .callout.danger{border-left-color:var(--danger); background:#fdf2f1}
+  .callout.ok{border-left-color:var(--accent); background:#eef8f6}
+  .callout .t{font-weight:700; font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3); margin-bottom:6px}
+  .callout p:last-child{margin-bottom:0}
+
+  /* ---------- 表格 ---------- */
+  .table-wrap{overflow-x:auto; margin:16px 0; border:1px solid var(--line); border-radius:var(--radius)}
+  table{border-collapse:collapse; width:100%; font-size:13.5px; background:#fff}
+  th,td{padding:9px 13px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top}
+  th{background:var(--bg-soft); font-weight:600; color:var(--ink); white-space:nowrap; font-size:13px}
+  tbody tr:nth-child(even){background:#fcfdfe}
+  tbody tr:last-child td{border-bottom:none}
+  td.num,th.num{text-align:right; font-variant-numeric:tabular-nums}
+
+  /* ---------- 图 ---------- */
+  figure{margin:22px 0; border:1px solid var(--line); border-radius:var(--radius); background:var(--bg-card); overflow:hidden}
+  figure .mermaid,figure pre.mermaid{
+    margin:0; padding:22px 16px; overflow:auto; display:flex; justify-content:center;
+    background:repeating-linear-gradient(0deg,transparent 0 39px,rgba(0,0,0,.02) 39px 40px);
+  }
+  figure pre.mermaid{display:block; font-family:var(--mono); font-size:12px; color:var(--ink-3); justify-content:flex-start}
+  figcaption{padding:10px 16px; border-top:1px solid var(--line); font-size:12.5px; color:var(--ink-3); background:#fff}
+  figcaption b{color:var(--ink-2)}
+  .badge{display:inline-block; font-size:11px; font-weight:700; letter-spacing:.04em; padding:1px 7px; border-radius:999px; vertical-align:middle}
+  .badge.p0{background:#fbe9e7; color:#a8372f; border:1px solid #f0c7c2}
+  .badge.p1{background:#fdf1e3; color:#9c5c1c; border:1px solid #f0d6bb}
+  .badge.p2{background:#eef4fb; color:#2f6fb3; border:1px solid #d3e2f4}
+  .badge.ok{background:#e8f5f2; color:#2b7a6e; border:1px solid #c6e5df}
+
+  /* ---------- 两列卡片 ---------- */
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:18px 0}
+  @media (max-width:760px){.grid2{grid-template-columns:1fr}}
+  .card{border:1px solid var(--line); border-radius:var(--radius); padding:15px 17px; background:var(--bg-card)}
+  .card .t{font-weight:700; font-size:13.5px; margin-bottom:6px}
+  .card ul{margin:6px 0 0; padding-left:18px; font-size:13.5px}
+
+  /* ---------- 页脚 ---------- */
+  footer{border-top:1px solid var(--line); padding-top:18px; margin-top:20px; color:var(--ink-3); font-size:12.5px}
+  .top-btn{position:fixed; right:26px; bottom:26px; width:40px; height:40px; border-radius:50%;
+    border:1px solid var(--line-strong); background:#fff; color:var(--ink-3); cursor:pointer; font-size:16px; box-shadow:0 2px 10px rgba(0,0,0,.06)}
+
+  /* ---------- 打印 ---------- */
+  @media print{
+    .sidebar,.top-btn{display:none}
+    .layout{display:block; max-width:none}
+    main{padding:0; max-width:none}
+    body{font-size:11.5pt; -webkit-print-color-adjust:exact; print-color-adjust:exact}
+    section{page-break-inside:avoid; margin-bottom:26px}
+    h1{font-size:22pt}
+    h2{font-size:14pt; page-break-after:avoid}
+    figure,table{page-break-inside:avoid}
+    a{color:var(--ink); text-decoration:none}
+    @page{margin:16mm}
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <aside class="sidebar">
+    <div class="brand">架构方案<span>Architecture Proposal</span></div>
+    <nav id="toc">
+      <a href="#summary">0 · 摘要</a>
+      <a href="#goals">1 · 目标与非目标</a>
+      <a href="#constraints">2 · 约束与假设</a>
+      <a href="#capacity">3 · 容量估算</a>
+      <a href="#domain">4 · 领域与边界</a>
+      <a href="#logical">5 · 逻辑架构</a>
+      <a href="#deploy">6 · 部署架构</a>
+      <a href="#data">7 · 数据与一致性</a>
+      <a href="#flow">8 · 关键链路</a>
+      <a href="#decisions">9 · 选型决策</a>
+      <a href="#reliability">10 · 可用性与容灾</a>
+      <a href="#security">11 · 安全</a>
+      <a href="#ops">12 · 可观测性与运维</a>
+      <a href="#plan">13 · 拆分与里程碑</a>
+      <a href="#risks">14 · 风险与未决项</a>
+      <a href="#appendix">15 · 附录</a>
+    </nav>
+    <div class="meta">
+      版本 v1.0<br />
+      日期 2025-01-01<br />
+      作者 架构组<br />
+      密级 内部
+    </div>
+  </aside>
+
+  <main>
+    <header class="doc-head">
+      <div class="eyebrow">Technical Architecture Proposal</div>
+      <h1>电商交易平台 · 整体架构方案</h1>
+      <p class="sub">
+        <strong>示例文档</strong>：面向「日订单 100 万、峰值 1 万 TPS」的交易域重构，给出领域划分、逻辑/部署架构、数据一致性、可用性与拆分计划。
+        所有数字为示例估算，实际项目请以压测与业务数据替换。
+      </p>
+      <div class="doc-meta">
+        <span>状态：评审中</span><span>范围：交易域 + 支撑平台</span><span>读者：研发 / 测试 / SRE / 业务</span><span>关联 ADR：ADR-001~005</span>
+      </div>
+    </header>
+
+    <!-- 0 摘要 -->
+    <section id="summary">
+      <h2><span class="num">0</span>摘要</h2>
+      <div class="callout">
+        <div class="t">结论先行</div>
+        <ul style="margin:0">
+          <li><strong>架构风格</strong>：模块化单体起步（4 个域模块），交易核心链路独立部署为 3 个服务；不做全面微服务化。</li>
+          <li><strong>数据</strong>：MySQL（订单/库存）+ Redis（热点）+ RocketMQ（事件与延迟消息）；日订单 100 万不需要分库分表。</li>
+          <li><strong>一致性</strong>：库存预占用「本地消息表 + 幂等补偿」，全链路最终一致 + 分钟级对账。</li>
+          <li><strong>可用性</strong>：同城双可用区，RTO ≤ 5min、RPO ≈ 0；核心链路降级开关 12 个。</li>
+          <li><strong>成本</strong>：约 24 台 8C16G + 2 套 RDS 高可用实例，月度基础设施成本占营收 < 0.6%。</li>
+        </ul>
+      </div>
+      <p class="lead">本方案的关键判断：当前瓶颈是<strong>发布耦合与库存超卖</strong>，不是吞吐能力，因此优先解耦与一致性治理，而非引入更多中间件。</p>
+    </section>
+
+    <!-- 1 目标 -->
+    <section id="goals">
+      <h2><span class="num">1</span>目标与非目标</h2>
+      <div class="grid2">
+        <div class="card">
+          <div class="t">业务目标</div>
+          <ul>
+            <li>支撑大促峰值 1 万 TPS 下单，P99 ≤ 300ms</li>
+            <li>超卖率 0，订单与库存差异 T+0 可发现</li>
+            <li>发布频率从周级提升到日级，回滚 ≤ 5 分钟</li>
+            <li>核心可用性 99.95%</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="t">非目标（本期不做）</div>
+          <ul>
+            <li>不做异地多活（成本 > 收益）</li>
+            <li>不做订单分库分表（单表预估 3 年 < 4 亿，先分区 + 归档）</li>
+            <li>不引入 Service Mesh（团队 8 人，服务 9 个）</li>
+            <li>不自研推理/推荐引擎</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 约束 -->
+    <section id="constraints">
+      <h2><span class="num">2</span>约束与假设</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>类别</th><th>约束 / 假设</th><th>影响</th></tr></thead>
+          <tbody>
+            <tr><td>团队</td><td>8 名后端（Java 为主）、2 前端、1 SRE</td><td>技术选型偏向 Java 生态与成熟中间件</td></tr>
+            <tr><td>时间</td><td>4 个月上线，首期只覆盖下单/支付/履约</td><td>优先最小可用架构，砍非核心能力</td></tr>
+            <tr><td>合规</td><td>等保三级，支付数据不得出境</td><td>数据本地化、审计日志、字段加密</td></tr>
+            <tr><td>预算</td><td>云资源月成本 ≤ 8 万元</td><td>拒绝全闪存 + 多活方案</td></tr>
+            <tr><td>存量</td><td>已有单体订单模块与 MySQL 5.7</td><td>渐进式改造，不推翻重来</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout warn">
+        <div class="t">关键假设</div>
+        <p>峰值集中在 20:00 整点开抢，持续 60 秒；读写比约 9:1；单订单平均 3.2 个商品行。若峰值形态变为「持续 30 分钟高水位」，需将实例数上调 1.6 倍。</p>
+      </div>
+    </section>
+
+    <!-- 3 容量 -->
+    <section id="capacity">
+      <h2><span class="num">3</span>容量估算</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>项</th><th>公式</th><th class="num">结果</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>峰值下单 TPS</td><td>100 万 / 86400 × 8（峰值系数）× 1.1</td><td class="num">≈ 1.0 万</td><td>含重试</td></tr>
+            <tr><td>读 QPS</td><td>峰值 TPS × 9</td><td class="num">≈ 9 万</td><td>命中缓存后 DB 读约 5%</td></tr>
+            <tr><td>订单存储/年</td><td>365 天 × 100 万 × 2KB × 3（副本+索引）</td><td class="num">≈ 2.1 TB</td><td>冷数据 1 年后归档</td></tr>
+            <tr><td>DB 写入 TPS</td><td>1 万 × 1.3（订单+明细+状态）</td><td class="num">≈ 1.3 万</td><td>超过单实例舒适区 → 需拆分写入</td></tr>
+            <tr><td>应用实例</td><td>1 万 / 单机 1200 TPS × 1.5 冗余</td><td class="num">≈ 13 台</td><td>另需故障余量 → 16 台</td></tr>
+            <tr><td>带宽</td><td>1 万 × 3KB × 8</td><td class="num">≈ 240 Mbps</td><td>按 CDN 分流静态资源</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout">
+        <div class="t">结论</div>
+        <p>应用层可水平扩展，无压力；<strong>真正的瓶颈是订单写库（1.3 万 TPS 超过单实例能力）</strong>。方案采用：订单主表按 user_id 拆 4 库 + 异步明细写入，首期即可满足 3 年增长。</p>
+      </div>
+    </section>
+
+    <!-- 4 领域 -->
+    <section id="domain">
+      <h2><span class="num">4</span>领域与边界</h2>
+      <p>按 DDD 识别 4 个限界上下文，其中交易为核心域（自研、投入最强）。</p>
+      <figure>
+        <pre class="mermaid">
+flowchart TB
+  subgraph core["交易核心域（自研）"]
+    O["订单上下文&lt;br/&gt;order"]
+    I["库存上下文&lt;br/&gt;inventory"]
+  end
+  subgraph sup["支撑域"]
+    P["支付上下文&lt;br/&gt;payment"]
+    F["履约上下文&lt;br/&gt;fulfillment"]
+  end
+  subgraph gen["通用域（采购）"]
+    U["用户与权限"]
+    N["通知中心"]
+  end
+  O -->|"gRPC 预占"| I
+  O -->|"事件 OrderCreated"| P
+  P -->|"支付回调"| O
+  O -->|"事件 OrderPaid"| F
+  U -.->|"鉴权"| O
+  O -.->|"事件推送"| N
+        </pre>
+        <figcaption><b>图 4-1</b> 限界上下文与上下文地图（实线=同步调用，虚线=异步/依赖）</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>上下文</th><th>核心能力</th><th>数据归属</th><th>团队</th></tr></thead>
+          <tbody>
+            <tr><td>交易（订单）</td><td>下单、状态机、超时关闭、逆向</td><td>order_db、order_item</td><td>交易组（3 人）</td></tr>
+            <tr><td>库存</td><td>预占、扣减、回补、库存对账</td><td>stock_db、redis 库存</td><td>交易组（2 人）</td></tr>
+            <tr><td>支付</td><td>支付单、渠道路由、对账</td><td>pay_db</td><td>支付组（2 人）</td></tr>
+            <tr><td>履约</td><td>发货、物流、签收</td><td>fulfill_db</td><td>履约组（1 人）</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5 逻辑架构 -->
+    <section id="logical">
+      <h2><span class="num">5</span>逻辑架构</h2>
+      <figure>
+        <pre class="mermaid">
+flowchart TB
+  subgraph 接入
+    CDN["CDN / 静态资源"]
+    GW["API 网关&lt;br/&gt;鉴权 · 限流 · 灰度"]
+  end
+  subgraph 应用
+    OS["order-service"]
+    IS["inventory-service"]
+    PS["payment-service"]
+    FS["fulfillment-service"]
+    ADM["运营后台（单体）"]
+  end
+  subgraph 中间件
+    MQ[["RocketMQ"]]
+    RD[("Redis Cluster")]
+    SCH["调度中心&lt;br/&gt;超时关单 · 对账"]
+  end
+  subgraph 存储
+    ODB[("order_db ×4")]
+    SDB[("stock_db")]
+    PDB[("pay_db")]
+    ES[("Elasticsearch&lt;br/&gt;订单检索")]
+    DW[("数仓&lt;br/&gt;ODS/DWD")]
+  end
+  CDN --> GW
+  GW --> OS
+  GW --> ADM
+  OS -->|gRPC| IS
+  OS -->|gRPC| PS
+  OS -->|JDBC| ODB
+  OS -->|事务消息| MQ
+  IS -->|读写| SDB
+  IS -->|缓存| RD
+  PS --> PDB
+  PS -->|回调事件| MQ
+  MQ --> FS
+  MQ --> SCH
+  ODB -->|binlog| ES
+  ODB -->|binlog| DW
+        </pre>
+        <figcaption><b>图 5-1</b> 容器级逻辑架构（C4-L2）。网关只做横切，不做业务编排</figcaption>
+      </figure>
+      <h3>5.1 分层与职责</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>层</th><th>职责</th><th>约束</th></tr></thead>
+          <tbody>
+            <tr><td>接口层</td><td>HTTP/RPC 入参校验、DTO 转换、错误码</td><td>不含业务规则</td></tr>
+            <tr><td>应用层</td><td>用例编排、事务边界、权限校验</td><td>一个用例一个事务</td></tr>
+            <tr><td>领域层</td><td>聚合、状态机、领域事件</td><td>不依赖框架与 DB</td></tr>
+            <tr><td>基础设施层</td><td>仓储实现、MQ、缓存、外部调用</td><td>依赖倒置实现</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 6 部署 -->
+    <section id="deploy">
+      <h2><span class="num">6</span>部署架构</h2>
+      <figure>
+        <pre class="mermaid">
+flowchart TB
+  DNS["全局 DNS / 流量入口"]
+  subgraph 同城双可用区
+    subgraph AZ-A
+      SLB_A["SLB"] --> K8S_A["K8s 节点池&lt;br/&gt;8C16G × 8"]
+      K8S_A --> RDS_A[("RDS 主")]
+      K8S_A --> REDIS_A[("Redis 主")]
+    end
+    subgraph AZ-B
+      SLB_B["SLB"] --> K8S_B["K8s 节点池&lt;br/&gt;8C16G × 8"]
+      K8S_B --> RDS_B[("RDS 备（半同步）")]
+      K8S_B --> REDIS_B[("Redis 从")]
+    end
+    RDS_A -.半同步复制.-> RDS_B
+    REDIS_A -.复制.-> REDIS_B
+  end
+  DNS --> SLB_A
+  DNS --> SLB_B
+        </pre>
+        <figcaption><b>图 6-1</b> 部署拓扑：同城双 AZ，DB 半同步，RTO ≤ 5min</figcaption>
+      </figure>
+      <ul>
+        <li>应用无状态，HPA 按 CPU 60% + 自定义指标（待处理请求数）伸缩，最小 4 副本、最大 24 副本。</li>
+        <li>PodDisruptionBudget：核心服务 <code>minAvailable: 75%</code>，禁止同时驱逐。</li>
+        <li>RDS 主备半同步复制（<code>rpl_semi_sync_master_wait_for_slave_count=1</code>），切换由云托管完成 + 应用侧连接重试。</li>
+        <li>每个服务独立命名空间配额，禁止跨域直接访问数据库（NetworkPolicy 白名单）。</li>
+      </ul>
+    </section>
+
+    <!-- 7 数据 -->
+    <section id="data">
+      <h2><span class="num">7</span>数据与一致性</h2>
+      <h3>7.1 核心表与分片</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>表</th><th>分片键</th><th>规模/年</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>t_order</td><td>user_id（4 库 × 16 表）</td><td>1.1 亿</td><td>订单号内置分片基因，支持按订单号直查</td></tr>
+            <tr><td>t_order_item</td><td>order_id</td><td>3.5 亿</td><td>与订单同分片，避免跨库 join</td></tr>
+            <tr><td>t_stock</td><td>sku_id</td><td>2000 万</td><td>热点 SKU 走 Redis 预扣</td></tr>
+            <tr><td>t_order_outbox</td><td>无（单表 + 定期清理）</td><td>—</td><td>本地消息表，7 天保留</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>7.2 一致性策略</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>场景</th><th>一致性</th><th>机制</th><th>兜底</th></tr></thead>
+          <tbody>
+            <tr><td>下单扣库存</td><td>强一致（预占）</td><td>Redis Lua 原子预扣 + DB 行锁兜底</td><td>预占失败即失败，不降级</td></tr>
+            <tr><td>订单 → 支付</td><td>最终一致</td><td>本地消息表 + MQ 重试</td><td>定时对账（1 分钟）</td></tr>
+            <tr><td>订单 → 履约</td><td>最终一致</td><td>事件驱动 + 消费幂等</td><td>状态巡检任务</td></tr>
+            <tr><td>订单 → 检索</td><td>最终一致</td><td>binlog → ES（秒级延迟）</td><td>ES 不可用降级 DB 查询</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout ok">
+        <div class="t">超卖治理</div>
+        <p>Redis 预扣保证高并发正确性；DB 层 <code>stock = stock - n WHERE stock &gt;= n</code> 兜底；两者差异由对账任务修复。压测验证：1 万 TPS 下超卖 0 笔。</p>
+      </div>
+    </section>
+
+    <!-- 8 时序 -->
+    <section id="flow">
+      <h2><span class="num">8</span>关键链路：下单</h2>
+      <figure>
+        <pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant C as 客户端
+  participant G as 网关
+  participant O as order-service
+  participant R as Redis
+  participant I as inventory-service
+  participant M as RocketMQ
+  participant P as payment-service
+  C->>G: POST /v1/orders（幂等键）
+  G->>G: 鉴权 + 限流（用户维度 5 QPS）
+  G->>O: 转发
+  O->>O: 参数校验 + 幂等表检查
+  O->>R: Lua 预扣库存
+  alt 库存不足
+    R-->>O: -1
+    O-->>C: 409 库存不足
+  else 预扣成功
+    O->>I: 异步落库预占记录
+    O->>O: 写订单 + outbox（同一事务）
+    O-->>C: 202 订单已创建
+    O->>M: 投递 OrderCreated
+    M->>P: 拉起支付
+    P-->>M: OrderPaid（支付回调）
+    M->>O: 状态机流转为已支付
+  end
+        </pre>
+        <figcaption><b>图 8-1</b> 下单主链路时序（含失败分支与异步补偿）</figcaption>
+      </figure>
+      <ul>
+        <li>幂等：<code>uk_request_id</code> 唯一索引，重复请求直接返回原订单。</li>
+        <li>超时：网关 3s、order 2s、inventory 500ms，逐层收敛。</li>
+        <li>降级：支付通道异常时降级为「线下支付/稍后支付」，不阻塞下单。</li>
+      </ul>
+    </section>
+
+    <!-- 9 选型 -->
+    <section id="decisions">
+      <h2><span class="num">9</span>技术选型决策</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>组件</th><th>决策</th><th>备选</th><th>理由</th><th>代价 / 失效条件</th></tr></thead>
+          <tbody>
+            <tr><td>消息队列</td><td>RocketMQ 5.x</td><td>Kafka / RabbitMQ</td><td>事务消息 + 延迟消息原生支持，团队有经验</td><td>与流计算集成弱；日志类流量另建 Kafka</td></tr>
+            <tr><td>缓存</td><td>Redis Cluster 6 主 6 从</td><td>本地 Caffeine 二级</td><td>库存预扣需原子操作与高并发</td><td>集群故障需降级为 DB 限流</td></tr>
+            <tr><td>数据库</td><td>MySQL 8.0 + ShardingSphere</td><td>TiDB</td><td>团队熟悉、成本低、现有栈一致</td><td>跨分片聚合受限；> 20 库时评估 TiDB</td></tr>
+            <tr><td>检索</td><td>Elasticsearch 8</td><td>DB like 查询</td><td>订单多条件检索与运营查询</td><td>非主库，允许延迟与丢失重建</td></tr>
+            <tr><td>网关</td><td>APISIX</td><td>Nginx + Lua / Spring Cloud Gateway</td><td>动态路由、插件生态、性能好</td><td>需 0.5 人力运维</td></tr>
+            <tr><td>服务网格</td><td>暂不引入</td><td>Istio</td><td>9 个服务、8 人团队，收益不足</td><td>服务 > 30 或多语言时重新评估</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details>
+        <summary style="cursor:pointer;color:var(--brand);font-size:14px">ADR-002：为什么用本地消息表而不是 Seata AT（展开）</summary>
+        <p style="margin-top:10px">Seata AT 提供近似强一致但引入全局锁与 TC 单点，且对分片场景支持有限；本地消息表实现简单、可审计、可重放，配合对账可满足资金级要求。代价是延迟秒级与需维护扫表任务。</p>
+      </details>
+    </section>
+
+    <!-- 10 可用性 -->
+    <section id="reliability">
+      <h2><span class="num">10</span>可用性与容灾</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>故障</th><th>影响</th><th>应对</th><th>RTO</th></tr></thead>
+          <tbody>
+            <tr><td>单 Pod 挂</td><td>无感</td><td>K8s 重启 + 多副本</td><td>&lt; 30s</td></tr>
+            <tr><td>单 AZ 故障</td><td>容量降至 50%</td><td>DNS 切流 + 弹性扩容</td><td>&lt; 3min</td></tr>
+            <tr><td>Redis 主故障</td><td>库存预扣失败</td><td>Sentinel/集群自动切换 + DB 兜底限流</td><td>&lt; 1min</td></tr>
+            <tr><td>MySQL 主故障</td><td>下单不可用</td><td>云托管自动切换 + 应用重连</td><td>&lt; 5min</td></tr>
+            <tr><td>MQ 不可用</td><td>异步链路延迟</td><td>本地消息表积压，恢复后重放</td><td>无数据丢失</td></tr>
+            <tr><td>支付通道故障</td><td>支付失败率上升</td><td>多通道路由 + 降级提示</td><td>&lt; 1min</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>10.1 降级开关（节选）</h3>
+      <ul>
+        <li><code>order.create.disable</code>：全局停止下单（极端保护，仅 P0 使用）</li>
+        <li><code>order.recommend.disable</code>：关闭推荐位，减少 30% 下游调用</li>
+        <li><code>stock.cache.bypass</code>：跳过 Redis 直接走 DB（流量需先削峰）</li>
+        <li><code>pay.channel.fallback</code>：支付通道降级到备用渠道</li>
+      </ul>
+    </section>
+
+    <!-- 11 安全 -->
+    <section id="security">
+      <h2><span class="num">11</span>安全</h2>
+      <div class="grid2">
+        <div class="card">
+          <div class="t">身份与权限</div>
+          <ul>
+            <li>用户侧 OIDC + 短 TTL access token（15min）+ refresh token</li>
+            <li>服务间 mTLS（K8s cert-manager 签发）</li>
+            <li>运营后台 RBAC + MFA + 操作审计</li>
+            <li>数据级权限在 DAO 层强制（行级租户隔离）</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="t">数据与密钥</div>
+          <ul>
+            <li>手机号/身份证 AES-GCM 字段加密，密钥走 KMS 信封加密</li>
+            <li>日志脱敏，禁止明文落盘</li>
+            <li>密钥 90 天轮转，泄露走应急流程</li>
+            <li>全站 HTTPS，内部服务 mTLS</li>
+          </ul>
+        </div>
+      </div>
+      <p><span class="badge p0">P0</span> 越权与逻辑漏洞是交易系统最高风险面：所有订单查询/操作必须校验资源归属，价格与优惠在服务端二次计算。</p>
+    </section>
+
+    <!-- 12 运维 -->
+    <section id="ops">
+      <h2><span class="num">12</span>可观测性与运维</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>能力</th><th>方案</th><th>关键指标</th></tr></thead>
+          <tbody>
+            <tr><td>指标</td><td>Prometheus + Grafana</td><td>QPS、P99、错误率、库存预扣失败率、MQ lag</td></tr>
+            <tr><td>日志</td><td>Loki，结构化 JSON，traceId 贯通</td><td>ERROR 率、异常 TopN</td></tr>
+            <tr><td>追踪</td><td>OpenTelemetry + Tempo，尾采样</td><td>慢请求占比、下游耗时分布</td></tr>
+            <tr><td>告警</td><td>SLO 燃烧率</td><td>30 天可用性 99.95%，燃烧率 &gt; 14.4 告警</td></tr>
+            <tr><td>变更</td><td>Argo CD + 金丝雀</td><td>发布失败自动回滚</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 13 拆分 -->
+    <section id="plan">
+      <h2><span class="num">13</span>组件拆分与里程碑</h2>
+      <figure>
+        <pre class="mermaid">
+gantt
+  title 交付计划（示例）
+  dateFormat YYYY-MM-DD
+  axisFormat %m-%d
+  section M0 骨架
+  工程骨架与 CI/CD      :a1, 2025-01-06, 8d
+  可观测基线            :a2, after a1, 5d
+  section M1 核心链路
+  订单与库存服务        :b1, after a1, 20d
+  支付与履约事件        :b2, after b1, 12d
+  section M2 稳定性
+  分片与压测            :c1, after b2, 12d
+  故障演练与降级验证    :c2, after c1, 6d
+  section M3 灰度
+  小流量灰度            :d1, after c2, 7d
+  全量                  :d2, after d1, 5d
+        </pre>
+        <figcaption><b>图 13-1</b> 里程碑与关键路径（已含 20% 缓冲）</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>里程碑</th><th>出口标准</th><th>风险</th></tr></thead>
+          <tbody>
+            <tr><td>M0</td><td>一键部署 dev，日志指标追踪可用</td><td>K8s 权限与网络策略配置</td></tr>
+            <tr><td>M1</td><td>下单主链路端到端通过，含异常分支</td><td>库存一致性联调</td></tr>
+            <tr><td>M2</td><td>1 万 TPS 达标，演练通过</td><td>分片迁移数据一致性</td></tr>
+            <tr><td>M3</td><td>灰度 5% → 100%，指标无异常</td><td>大促时间窗口</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 14 风险 -->
+    <section id="risks">
+      <h2><span class="num">14</span>风险与未决项</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>风险 / 未决项</th><th>等级</th><th>应对</th><th>Owner</th></tr></thead>
+          <tbody>
+            <tr><td>R1</td><td>分片迁移期间数据双写一致性</td><td><span class="badge p0">P0</span></td><td>双写 + 全量对比 + 灰度切读</td><td>交易组</td></tr>
+            <tr><td>R2</td><td>Redis 集群脑裂导致超卖</td><td><span class="badge p0">P0</span></td><td>RedLock 不用于强一致；DB 条件更新兜底 + 对账</td><td>架构组</td></tr>
+            <tr><td>R3</td><td>大促峰值超出容量模型</td><td><span class="badge p1">P1</span></td><td>提前压测 + 弹性预案 + 排队页</td><td>SRE</td></tr>
+            <tr><td>R4</td><td>ES 索引重建期间检索不可用</td><td><span class="badge p2">P2</span></td><td>双索引别名切换 + 降级 DB 查询</td><td>平台组</td></tr>
+            <tr><td>R5</td><td>团队 Java 8 → 17 升级成本</td><td><span class="badge p2">P2</span></td><td>逐服务升级，先非核心</td><td>Tech Lead</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 15 附录 -->
+    <section id="appendix">
+      <h2><span class="num">15</span>附录</h2>
+      <h3>15.1 术语</h3>
+      <ul>
+        <li><strong>TPS</strong>：每秒事务数，本文指每秒成功创建的订单数。</li>
+        <li><strong>outbox</strong>：本地消息表，与业务同事务写入以保证不丢消息。</li>
+        <li><strong>RTO/RPO</strong>：恢复时间目标 / 恢复点目标。</li>
+      </ul>
+      <h3>15.2 ADR 索引</h3>
+      <ul>
+        <li>ADR-001 采用 RocketMQ 作为事件总线</li>
+        <li>ADR-002 使用本地消息表实现最终一致</li>
+        <li>ADR-003 订单按 user_id 分 4 库</li>
+        <li>ADR-004 暂不引入 Service Mesh</li>
+        <li>ADR-005 检索使用 ES 并允许最终一致</li>
+      </ul>
+      <h3>15.3 变更记录</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>版本</th><th>日期</th><th>作者</th><th>摘要</th></tr></thead>
+          <tbody>
+            <tr><td>v0.9</td><td>2024-12-20</td><td>架构组</td><td>初稿</td></tr>
+            <tr><td>v1.0</td><td>2025-01-01</td><td>架构组</td><td>补充容量与容灾，评审通过</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      本文档由 <code>architect</code> 技能模板生成 · 所有数字为示例，落地前需以真实压测与业务数据校准 · 图源为 Mermaid，随文档版本化管理
+    </footer>
+  </main>
+</div>
+
+<button class="top-btn" title="回到顶部" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button>
+
+<script type="module">
+  let mermaidOk = false;
+  try {
+    const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'base',
+      securityLevel: 'loose',
+      fontFamily: '"Microsoft YaHei","PingFang SC",-apple-system,sans-serif',
+      themeVariables: {
+        fontSize: '13px',
+        primaryColor: '#eaf2fb',
+        primaryBorderColor: '#4c78a8',
+        primaryTextColor: '#1c2128',
+        lineColor: '#8a97a5',
+        secondaryColor: '#e6f4f1',
+        tertiaryColor: '#f1ebf7',
+        noteBkgColor: '#fdf7ef',
+        noteBorderColor: '#e0c4a2'
+      },
+      flowchart: { curve: 'basis', nodeSpacing: 40, rankSpacing: 52, useMaxWidth: true },
+      sequence: { useMaxWidth: true, wrap: true, mirrorActors: false },
+      gantt: { useMaxWidth: true }
+    });
+    await mermaid.run({ querySelector: 'pre.mermaid' });
+    mermaidOk = true;
+  } catch (e) {
+    document.querySelectorAll('pre.mermaid').forEach((el) => {
+      el.classList.add('mermaid-failed');
+    });
+    const note = document.createElement('div');
+    note.className = 'callout warn';
+    note.innerHTML = '<div class="t">提示</div><p>Mermaid 渲染未生效（离线或 CDN 不可达）。图源以代码形式保留在上方，可复制到支持 Mermaid 的编辑器查看；如需完全离线交付，请把 mermaid 的 ESM 文件与本页放在同一目录并改为相对路径引入。</p>';
+    document.querySelector('main').prepend(note);
+  }
+
+  // 目录高亮
+  const links = [...document.querySelectorAll('#toc a')];
+  const sections = links.map((a) => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const obs = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      const id = '#' + entry.target.id;
+      links.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === id));
+    });
+  }, { rootMargin: '-15% 0px -70% 0px', threshold: 0 });
+  sections.forEach((s) => obs.observe(s));
+</script>
+</body>
+</html>
